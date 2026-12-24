@@ -1,5 +1,5 @@
 /* Service Worker der Anmeldeseite: liefert die App aus dem Gerätespeicher, sobald sie dort liegt. Funktioniert offline. */
-const SHELL = 'zwa-shell-01dabbce3f', FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
+const SHELL = 'zwa-shell-f7a5881bf6', FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil((async () => { const c = await caches.open(SHELL); await Promise.all(FILES.map(f => c.add(new Request(f, { cache: 'reload' })).catch(() => {}))); self.skipWaiting(); })()));
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith('zwa-') && k !== SHELL && k !== 'zwa-app' && k !== 'zwa-fonts') await caches.delete(k); await self.clients.claim(); })()));
 self.addEventListener('fetch', e => {
