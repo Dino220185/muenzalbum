@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Privates Album</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="2-€-Album">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#fff;color:#0f1115;font:17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 32px) 20px calc(env(safe-area-inset-bottom,0px) + 40px)}
+main{max-width:520px;margin:0 auto;display:grid;gap:18px}img{width:84px;height:84px}h1{font-size:30px;line-height:1.1;margin:0}p,ol{margin:0;color:#4a4f58}ol{padding-left:22px;display:grid;gap:9px}b{color:#0f1115}a{color:#8a1f36;font-weight:650}
+form{display:grid;gap:12px}label{display:grid;gap:5px;font-weight:600;font-size:15px}input{font:inherit;font-weight:400;padding:12px 14px;border:0;border-radius:12px;background:#eff1f4;color:inherit;min-height:48px;width:100%}
+button{font:inherit;font-weight:650;min-height:50px;border-radius:14px;border:1px solid #d5d9df;background:#fff;color:inherit;padding:0 18px;cursor:pointer}button.main{background:#8a1f36;border-color:#8a1f36;color:#fff}button:disabled{opacity:.6}
+.note{background:#dcf1e4;border-radius:14px;padding:14px 16px;display:grid;gap:10px;color:#0f1115}.note p{color:inherit}.err{background:#fdebd3;color:#5c3203;border-radius:14px;padding:14px 16px}
+.bar{height:12px;border-radius:6px;background:#eff1f4;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#8a1f36;transition:width .3s}:focus-visible{outline:3px solid #d3a32e;outline-offset:2px}
+</style></head><body><main>
+<img src="icon-192.png" alt=""><h1>Privates Album</h1>
+<div class="note" id="have" hidden><p><b id="cnt"></b> sind auf diesem Gerät gespeichert und bleiben erhalten.</p><button id="bk">Backup speichern</button></div>
+<div id="err" class="err" role="alert" hidden></div>
+<div id="load" hidden><p id="what" role="status" style="margin-bottom:10px">Album wird geladen …</p><div class="bar"><i id="pg"></i></div></div>
+<form id="f" autocomplete="off"><p>Zum Öffnen brauchst du den Zugangsschlüssel zum privaten Repository. Einmal je Gerät.</p>
+<label>Repository<input id="repo" required autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="name/repository"></label>
+<label>Zugangsschlüssel<input id="tok" type="password" required placeholder="github_pat_…" autocomplete="off"></label><button class="main">Album öffnen</button>
+<p>Noch keinen Schlüssel?</p><ol><li><a target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new?name=Album&contents=write&expires_in=366">Schlüssel auf GitHub erstellen</a></li><li>Bei „Repository access“ <b>Only select repositories</b> und dein privates Repository wählen</li><li>Unter „Permissions“ <b>Contents: Read and write</b></li><li>Erstellen, kopieren und oben einfügen</li></ol></form>
+</main><script>
+/* Lädt die App aus dem privaten Repository in den Speicher des Geräts (Cache „zwa-app“). Nur geänderte Dateien. */
+const ZWA_LOADER = {
+  CACHE: 'zwa-app', base: new URL('./', location.href).href,
+  async raw(cfg, path) {
+    const r = await fetch(`https://api.github.com/repos/${cfg.repo}/contents/${path}`, { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw+json', Authorization: 'Bearer ' + cfg.token, 'X-GitHub-Api-Version': '2022-11-28' } });
+    if (!r.ok) { const e = new Error('GitHub ' + r.status); e.status = r.status; throw e; }
+    return r;
+  },
+  async current() { const c = await caches.open(this.CACHE), r = await c.match(this.base + 'version.json'); return r ? r.json() : null; },
+  async update(cfg, progress) {
+    const next = await (await this.raw(cfg, 'app/version.json')).json(), cur = await this.current(), c = await caches.open(this.CACHE);
+    if (cur && cur.version === next.version) return false;
+    const type = { html: 'text/html; charset=utf-8', json: 'application/json', webp: 'image/webp' };
+    const todo = Object.keys(next.files).filter(f => !cur || cur.files[f] !== next.files[f]), total = todo.length || 1; let n = 0;
+    const load = async f => {
+      const b = await (await this.raw(cfg, 'app/' + f)).arrayBuffer();
+      await c.put(this.base + f, new Response(b, { headers: { 'Content-Type': type[f.split('.').pop()] || 'application/octet-stream' } }));
+      progress && progress(++n / total);
+    };
+    // app.html kommt zuletzt: erst wenn alles andere da ist, startet die neue Fassung
+    const rest = todo.filter(f => f !== 'app.html'), work = async () => { while (rest.length) await load(rest.shift()); };
+    await Promise.all([work(), work(), work(), work()]); if (todo.includes('app.html')) await load('app.html');
+    await c.put(this.base + 'version.json', new Response(JSON.stringify(next), { headers: { 'Content-Type': 'application/json' } }));
+    return true;
+  },
+};
+
+{
+const $ = i => document.getElementById(i), get = () => { try { return JSON.parse(localStorage.getItem('zwa-sync-v1')); } catch { return null; } };
+const own = /^([\w-]+)\.github\.io$/.exec(location.hostname); $('repo').value = (get() || {}).repo || (own ? own[1] + '/muenzalbum-privat' : '');
+const reg = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').catch(() => null) : Promise.resolve(null);
+const all = (db, s) => new Promise(r => { if (!db.objectStoreNames.contains(s)) return r({}); const o = {}, c = db.transaction(s).objectStore(s).openCursor(); c.onsuccess = () => { const k = c.result; if (k) { o[k.key] = k.value; k.continue(); } else r(o); }; c.onerror = () => r({}); });
+const open = indexedDB.open('zwa-db', 1); let data = null;
+open.onupgradeneeded = () => { for (const s of ['items', 'custom', 'photos']) open.result.createObjectStore(s); };
+open.onsuccess = async () => { const db = open.result; data = { app: 'zwei-euro-album', version: 1, items: await all(db, 'items'), custom: await all(db, 'custom') }; db.close(); const n = Object.keys(data.items).length; if (n) { $('cnt').textContent = n + (n === 1 ? ' Münze' : ' Münzen'); $('have').hidden = false; } };
+$('bk').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...data, exported: new Date().toISOString() }, null, 1)], { type: 'application/octet-stream' })); a.download = 'Album-Backup.json'; document.body.append(a); a.click(); a.remove(); };
+async function start(cfg) {
+  $('err').hidden = true; $('f').hidden = true; $('load').hidden = false;
+  try {
+    const r = await fetch('https://api.github.com/repos/' + cfg.repo, { cache: 'no-store', headers: { Authorization: 'Bearer ' + cfg.token } }); if (!r.ok) throw Object.assign(new Error(), { status: r.status });
+    await reg; await navigator.serviceWorker.ready;
+    await ZWA_LOADER.update(cfg, p => { $('pg').style.width = p * 100 + '%'; $('what').textContent = `Album wird geladen … ${Math.round(p * 100)} %`; });
+    localStorage.setItem('zwa-sync-v1', JSON.stringify({ ...(get() || {}), repo: cfg.repo, token: cfg.token })); location.replace('./');
+  } catch (e) {
+    $('load').hidden = true; $('f').hidden = false; $('err').hidden = false;
+    $('err').textContent = e.status === 401 ? 'Der Zugangsschlüssel ist ungültig oder abgelaufen.' : e.status ? 'Kein Zugriff auf das Repository. Prüfe den Namen und ob der Schlüssel dafür freigegeben ist.' : 'Keine Verbindung. Prüfe das Internet und versuche es noch einmal.';
+  }
+}
+$('f').onsubmit = e => { e.preventDefault(); start({ repo: $('repo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''), token: $('tok').value.trim() }); };
+if (get() && get().token && !/[?&]anmelden/.test(location.search)) start(get());
+}
+</script></body></html>
